@@ -527,6 +527,50 @@ class SeforimRepositoryIntegrationTest {
         )
     }
 
+    // A comment spanning several of the lines shows once in the distinct pager: the scrollbar's vector must match it.
+    @Test
+    fun `char counts over several lines match the distinct pager`() = runBlocking {
+        val sourceId = repository.insertSource("Test")
+        val catId = repository.insertCategory(Category(parentId = null, title = "C", level = 0, order = 1))
+        val baseId = repository.insertBook(Book(categoryId = catId, sourceId = sourceId, title = "Berakhot", order = 1f))
+        val rifId = repository.insertBook(Book(categoryId = catId, sourceId = sourceId, title = "Rif", order = 2f))
+        val base = (0 until 3).map { repository.insertLine(Line(bookId = baseId, lineIndex = it, content = "Line $it")) }
+        val texts = listOf("a", "bbbbb", "ccc")
+        val rif = texts.mapIndexed { i, text -> repository.insertLine(Line(bookId = rifId, lineIndex = i, content = text)) }
+        // The first comment is on all three lines, the others on one each
+        val links = base.map { it to 0 } + listOf(base[1] to 1, base[2] to 2)
+        for ((line, comment) in links) {
+            repository.insertLink(
+                Link(
+                    sourceBookId = baseId,
+                    targetBookId = rifId,
+                    sourceLineId = line,
+                    targetLineId = rif[comment],
+                    targetLineIndex = comment,
+                    connectionType = ConnectionType.COMMENTARY,
+                )
+            )
+        }
+
+        for (commentators in listOf(emptySet(), setOf(rifId))) {
+            val shown = repository.getCommentariesForLineRange(
+                lineIds = base,
+                activeCommentatorIds = commentators,
+                offset = 0,
+                limit = 100,
+                distinctByTargetLine = true,
+            )
+            assertEquals(texts, shown.map { it.targetText })
+            assertEquals(3, repository.getCommentaryCharCountsForLines(base, commentators).size)
+        }
+        assertEquals(1, repository.getCommentaryCharCountsForLines(listOf(base[0]), setOf(rifId)).size)
+        // The mirror view: one comment, its three source lines
+        assertEquals(
+            3,
+            repository.getCommentaryCharCountsForLines(rif, setOf(baseId), setOf(ConnectionType.SOURCE)).size,
+        )
+    }
+
     @Test
     fun `insertLink fails when its id is held by another link`() = runBlocking {
         val sourceId = repository.insertSource("Test")

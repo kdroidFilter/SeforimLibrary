@@ -101,6 +101,26 @@ JOIN line tl ON l.targetLineId = tl.id
 WHERE l.sourceLineId IN ? AND l.targetBookId IN ? AND ct.name IN ?
 ORDER BY l.targetBookOrderIndex, l.targetLineIndex;
 
+-- The vector of the `...PagedDistinct` queries: a target line linked from several of the source
+-- lines counts once, in the same order.
+selectLinkCharCountsBySourceLineIdsAndTypesDistinct:
+SELECT tl.charCount FROM link l
+JOIN connection_type ct ON l.connectionTypeId = ct.id
+JOIN book b ON l.targetBookId = b.id
+JOIN line tl ON l.targetLineId = tl.id
+WHERE l.sourceLineId IN ? AND ct.name IN ?
+GROUP BY l.targetLineId
+ORDER BY MIN(l.targetBookOrderIndex), MIN(l.targetLineIndex);
+
+selectLinkCharCountsBySourceLineIdsTargetsAndTypesDistinct:
+SELECT tl.charCount FROM link l
+JOIN connection_type ct ON l.connectionTypeId = ct.id
+JOIN book b ON l.targetBookId = b.id
+JOIN line tl ON l.targetLineId = tl.id
+WHERE l.sourceLineId IN ? AND l.targetBookId IN ? AND ct.name IN ?
+GROUP BY l.targetLineId
+ORDER BY MIN(l.targetBookOrderIndex), MIN(l.targetLineIndex);
+
 selectLinkSummariesBySourceLineIds:
 SELECT l.*, ct.name AS connectionType, b.title AS targetBookTitle
 FROM link l
@@ -329,6 +349,28 @@ WHERE l.targetLineId IN ? AND l.sourceBookId IN ?
   AND ct.name IN ('COMMENTARY','SUPER_COMMENTARY','TARGUM','MIDRASH','PARSHANUT','DIBUR_HAMATCHIL','EIN_MISHPAT')
   AND l.sourceBookId != l.targetBookId
 ORDER BY l.isDeclaredBase DESC, b.isBaseBook DESC, b.orderIndex, sl.lineIndex;
+
+selectInverseLinkCharCountsByTargetLineIdsDistinct:
+SELECT sl.charCount FROM link l
+JOIN connection_type ct ON l.connectionTypeId = ct.id
+JOIN line sl ON sl.id = l.sourceLineId
+JOIN book b ON l.sourceBookId = b.id
+WHERE l.targetLineId IN ?
+  AND ct.name IN ('COMMENTARY','SUPER_COMMENTARY','TARGUM','MIDRASH','PARSHANUT','DIBUR_HAMATCHIL','EIN_MISHPAT')
+  AND l.sourceBookId != l.targetBookId
+GROUP BY l.sourceLineId
+ORDER BY MAX(l.isDeclaredBase) DESC, b.isBaseBook DESC, b.orderIndex, MIN(sl.lineIndex);
+
+selectInverseLinkCharCountsByTargetLineIdsAndSourcesDistinct:
+SELECT sl.charCount FROM link l
+JOIN connection_type ct ON l.connectionTypeId = ct.id
+JOIN line sl ON sl.id = l.sourceLineId
+JOIN book b ON l.sourceBookId = b.id
+WHERE l.targetLineId IN ? AND l.sourceBookId IN ?
+  AND ct.name IN ('COMMENTARY','SUPER_COMMENTARY','TARGUM','MIDRASH','PARSHANUT','DIBUR_HAMATCHIL','EIN_MISHPAT')
+  AND l.sourceBookId != l.targetBookId
+GROUP BY l.sourceLineId
+ORDER BY MAX(l.isDeclaredBase) DESC, b.isBaseBook DESC, b.orderIndex, MIN(sl.lineIndex);
 
 -- "Source-side commentators" — books that appear as base/source for this book's lines.
 selectSourcesByBook:

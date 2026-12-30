@@ -2018,38 +2018,33 @@ class SeforimRepository(databasePath: String, private val driver: SqlDriver) : L
         connectionTypes: Set<ConnectionType> = setOf(ConnectionType.COMMENTARY),
     ): List<Int> = withContext(Dispatchers.IO) {
         if (lineIds.isEmpty() || connectionTypes.isEmpty()) return@withContext emptyList()
+        // As the pagers over several lines: a comment on more than one of them shows, and counts, once
+        val distinct = lineIds.size > 1
         if (ConnectionType.SOURCE in connectionTypes) {
             require(connectionTypes.size == 1) {
                 "SOURCE cannot be mixed with other connection types in a single query"
             }
-            val rows = if (activeCommentatorIds.isEmpty()) {
-                database.linkQueriesQueries
-                    .selectInverseLinkCharCountsByTargetLineIds(lineIds)
-                    .executeAsList()
-            } else {
-                database.linkQueriesQueries
-                    .selectInverseLinkCharCountsByTargetLineIdsAndSources(
-                        lineIds,
-                        activeCommentatorIds.toList(),
-                    )
-                    .executeAsList()
-            }
+            val sourceIds = activeCommentatorIds.toList()
+            val rows = with(database.linkQueriesQueries) {
+                when {
+                    sourceIds.isEmpty() && distinct -> selectInverseLinkCharCountsByTargetLineIdsDistinct(lineIds)
+                    sourceIds.isEmpty() -> selectInverseLinkCharCountsByTargetLineIds(lineIds)
+                    distinct -> selectInverseLinkCharCountsByTargetLineIdsAndSourcesDistinct(lineIds, sourceIds)
+                    else -> selectInverseLinkCharCountsByTargetLineIdsAndSources(lineIds, sourceIds)
+                }
+            }.executeAsList()
             return@withContext rows.map { it.toInt() }
         }
         val typeNames = connectionTypes.map { it.name }
-        val rows = if (activeCommentatorIds.isEmpty()) {
-            database.linkQueriesQueries
-                .selectLinkCharCountsBySourceLineIdsAndTypes(lineIds, typeNames)
-                .executeAsList()
-        } else {
-            database.linkQueriesQueries
-                .selectLinkCharCountsBySourceLineIdsTargetsAndTypes(
-                    lineIds,
-                    activeCommentatorIds.toList(),
-                    typeNames,
-                )
-                .executeAsList()
-        }
+        val targetIds = activeCommentatorIds.toList()
+        val rows = with(database.linkQueriesQueries) {
+            when {
+                targetIds.isEmpty() && distinct -> selectLinkCharCountsBySourceLineIdsAndTypesDistinct(lineIds, typeNames)
+                targetIds.isEmpty() -> selectLinkCharCountsBySourceLineIdsAndTypes(lineIds, typeNames)
+                distinct -> selectLinkCharCountsBySourceLineIdsTargetsAndTypesDistinct(lineIds, targetIds, typeNames)
+                else -> selectLinkCharCountsBySourceLineIdsTargetsAndTypes(lineIds, targetIds, typeNames)
+            }
+        }.executeAsList()
         rows.map { it.toInt() }
     }
 
